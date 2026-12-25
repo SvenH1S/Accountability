@@ -25,7 +25,7 @@ const eur=n=>(Math.round(n*100)/100).toLocaleString('de-DE',{maximumFractionDigi
 
 /* ---------- state ---------- */
 let me=null,authState='loading',ready=false;
-const S={profile:null,profileLoaded:false,groups:{},groupsLoaded:false,weeks:[],weeksLoaded:false,myGoals:[],todos:[],names:{},
+const S={approved:null,profile:null,profileLoaded:false,groups:{},groupsLoaded:false,weeks:[],weeksLoaded:false,myGoals:[],todos:[],names:{},
  g:{gid:null,goals:[],debts:[],closed:{},loaded:{}}};
 const ui={gid:'me',tab:'woche',weekId:null,view:null};
 const unsubs=[],gUnsubs=[],WP={};const pending={gid:null,invite:false};
@@ -33,6 +33,7 @@ const unsubs=[],gUnsubs=[],WP={};const pending={gid:null,invite:false};
 function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',2800)}
 async function run(f,msg='Speichern fehlgeschlagen'){try{return await f()}catch(e){console.error(e);toast(msg)}}
 
+const isAdmin=()=>!!me&&me===self.ADMIN_UID;
 const grp=()=>ui.gid!=='me'&&ui.gid!=='todo'?S.groups[ui.gid]||null:null;
 const amounts=g=>({...DEF_AMT,...(g?.amounts||{})});
 const nameOf=uid=>{if(uid==='pot')return 'Gruppentopf';if(uid===me)return S.profile?.name||'Ich';
@@ -66,12 +67,14 @@ function evalMember(uid,w){
 function render(){
  if(!ready)return;
  const app=$('#app');
- const inApp=authState==='in'&&S.profile?.name;
+ const inApp=authState==='in'&&S.profile?.name&&(isAdmin()||S.approved);
  document.body.classList.toggle('out',!inApp);
  if(authState==='loading'){app.innerHTML='<p class="empty">Lade …</p>';return}
  if(authState==='out'){renderAuth();return}
  if(!S.profileLoaded){app.innerHTML='<p class="empty">Lade …</p>';return}
  if(!S.profile?.name){renderName();return}
+ if(!isAdmin()&&S.approved===null){app.innerHTML='<p class="empty">Lade …</p>';return}
+ if(!isAdmin()&&!S.approved){renderWait();return}
  if(ui.gid!=='me'&&ui.gid!=='todo'&&!S.groups[ui.gid]&&S.groupsLoaded&&ui.gid!==pending.gid)ui.gid='me';
  renderGroupBar();
  const g=grp();
@@ -274,6 +277,14 @@ function renderName(){
  <label class="f" for="myName">Dein Name</label><input class="in" type="text" id="myName" autocomplete="given-name">
  <div class="pacts"><button class="btn pri" data-act="setname">Weiter</button><button class="btn ghost" data-act="logout">Abmelden</button></div></section>`;
 }
+function renderWait(){
+ const u=(auth.currentUser?.email||'').replace(UDOM,'');
+ $('#app').innerHTML=`<section class="card"><div class="ch"><span class="lab" style="color:var(--em)">Warte auf Freischaltung</span></div>
+ <p class="sub" style="margin:0 0 8px">Dein Konto ist angelegt, muss aber erst vom Admin freigeschaltet werden. Sag ihm deinen Benutzernamen:</p>
+ <div class="invite"><div class="code" style="font-size:24px;letter-spacing:1px">${esc(u)}</div></div>
+ <p class="sub" style="margin:10px 0 0">Sobald du freigeschaltet bist, geht die App hier von selbst weiter.</p>
+ <div class="pacts"><button class="btn ghost" data-act="logout">Abmelden</button></div></section>`;
+}
 function authMsg(e){const c=e?.code||'';return ({'auth/invalid-credential':'Benutzername oder Passwort falsch','auth/wrong-password':'Passwort falsch','auth/user-not-found':'Diesen Benutzernamen gibt es nicht','auth/email-already-in-use':'Dieser Benutzername ist schon vergeben','auth/invalid-email':'Ungültiger Benutzername','auth/requires-recent-login':'Bitte ab- und wieder anmelden und erneut versuchen','auth/weak-password':'Das Passwort ist zu kurz','auth/too-many-requests':'Zu viele Versuche, bitte kurz warten'})[c]||'Anmeldung fehlgeschlagen'}
 
 /* ---------- sheets ---------- */
@@ -345,11 +356,77 @@ function groupSetSheet(){
  <label class="f">Einladen</label>
  <div class="invite"><div class="code">${esc(g.code)}</div><p class="sub">Schick den Link und diesen Code. Wer ihn hat, kann der Gruppe beitreten.</p>
  <button class="btn" data-act="copyinvite">Einladung kopieren</button></div>
- <label class="f">Mitglieder</label><p class="sub">${(g.members||[]).map(u=>esc(nameOf(u))).join(', ')}</p>
+ <label class="f">Mitglieder</label>
+ ${(g.members||[]).map(u=>`<div class="kv" style="align-items:center"><span>${esc(nameOf(u))}${u===g.owner?' · Ersteller':''}${u===me?' (du)':''}</span>${canManage(g)&&u!==me?`<button class="btn sm ghost danger" data-kick="${esc(u)}">Entfernen</button>`:''}</div>`).join('')}
+ ${canManage(g)?`<div class="pacts"><button class="btn sm ghost" data-act="newcode">Neuen Code erzeugen</button></div><p class="sub">Beim Entfernen wird automatisch ein neuer Code erzeugt, damit der alte nicht mehr funktioniert.</p>`:''}
  ${groupForm(g)}
  <div class="pacts"><button class="btn ghost" data-act="leave">Gruppe verlassen</button><button class="btn ghost" data-sheet="cancel">Schließen</button><button class="btn pri" data-act="savegroup">Speichern</button></div>`);
  
 }
+const canManage=g=>isAdmin()||g?.owner===me;
+async function rotateCode(g){
+ const code=code6();
+ await setDoc(doc(fs,'joinCodes',code),{gid:g.id});
+ await updateDoc(doc(fs,'groups',g.id),{code});
+ try{await deleteDoc(doc(fs,'joinCodes',g.code))}catch(e){}
+ return code;
+}
+async function kickMember(uid){
+ const g=grp();if(!g||!canManage(g))return;
+ await run(async()=>{
+  const ss=await getDocs(query(collection(fs,'groups',g.id,'goals'),where('owner','==',uid)));
+  const b=writeBatch(fs);ss.docs.forEach(x=>b.delete(x.ref));
+  b.update(doc(fs,'groups',g.id),{members:arrayRemove(uid),['names.'+uid]:deleteField()});
+  await b.commit();
+  const c=await rotateCode(g);
+  closeSheet();toast('Entfernt. Neuer Gruppencode: '+c);
+ },'Entfernen fehlgeschlagen');
+}
+async function adminSheet(){
+ if(!isAdmin())return;
+ openSheet(`<h2>Nutzer verwalten</h2><p class="empty" id="adm">Lade …</p><div class="pacts"><button class="btn ghost" data-sheet="cancel">Schließen</button></div>`);
+ await drawAdmin();
+}
+async function drawAdmin(){
+ const box=$('#adm');if(!box)return;
+ try{
+  const [us,ap]=await Promise.all([getDocs(collection(fs,'users')),getDocs(collection(fs,'approved'))]);
+  const ok=new Set(ap.docs.map(d=>d.id));
+  const list=us.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.id!==me);
+  const pend=list.filter(u=>!ok.has(u.id)),act=list.filter(u=>ok.has(u.id));
+  const row=(u,on)=>`<div class="debt"><div class="d"><b>${esc(u.name||'Ohne Namen')}</b><small>${esc(u.user||'Benutzername unbekannt')} · ${(u.groups||[]).length} Gruppe(n)</small></div>
+   ${on?`<button class="btn sm ghost danger" data-block="${esc(u.id)}">Sperren</button>`:`<button class="btn sm pri" data-approve="${esc(u.id)}">Freischalten</button>`}</div>`;
+  const orphan=[...ok].filter(id=>id!==me&&!list.some(u=>u.id===id));
+  const div=document.createElement('div');
+  div.id='adm';
+  div.innerHTML=`<label class="f">Warten auf Freischaltung (${pend.length})</label>${pend.length?pend.map(u=>row(u,false)).join(''):'<p class="sub">Niemand wartet.</p>'}
+   <label class="f">Freigeschaltet (${act.length})</label>${act.length?act.map(u=>row(u,true)).join(''):'<p class="sub">Noch niemand außer dir.</p>'}
+   ${orphan.length?`<p class="sub">${orphan.length} Freischaltung(en) von gelöschten Konten <button class="btn sm ghost" data-act="cleanapproved">aufräumen</button></p>`:''}
+   <p class="sub" style="margin-top:12px">Sperren nimmt sofort jeden Zugriff auf Daten weg und entfernt die Person aus allen Gruppen. Das Konto selbst kannst du zusätzlich in Firebase unter Authentication → Nutzer deaktivieren oder löschen.</p>`;
+  box.replaceWith(div);
+  drawAdmin.orphan=orphan;
+ }catch(e){console.error(e);box.textContent='Konnte Nutzer nicht laden. Sind die neuen Regeln veröffentlicht?'}
+}
+async function approveUser(uid){await run(()=>setDoc(doc(fs,'approved',uid),{at:today(),by:me}));await drawAdmin2()}
+async function blockUser(uid){
+ await run(async()=>{
+  const u=await getDoc(doc(fs,'users',uid));const gs=u.exists()?(u.data().groups||[]):[];
+  for(const gid of gs){
+   try{
+    const gd=await getDoc(doc(fs,'groups',gid));if(!gd.exists()||!(gd.data().members||[]).includes(uid))continue;
+    const ss=await getDocs(query(collection(fs,'groups',gid,'goals'),where('owner','==',uid)));
+    const b=writeBatch(fs);ss.docs.forEach(x=>b.delete(x.ref));
+    b.update(doc(fs,'groups',gid),{members:arrayRemove(uid),['names.'+uid]:deleteField()});
+    await b.commit();
+    await rotateCode({id:gid,code:gd.data().code});
+   }catch(e){console.error(e)}
+  }
+  await deleteDoc(doc(fs,'approved',uid));
+  toast('Gesperrt');
+ },'Sperren fehlgeschlagen');
+ await drawAdmin2();
+}
+async function drawAdmin2(){const a=$('#adm');if(a){a.outerHTML='<p class="empty" id="adm">Lade …</p>';await drawAdmin()}}
 function settingsSheet(){
  const ios=/iPhone|iPad/.test(navigator.userAgent),standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
  const perm=('Notification' in window)?Notification.permission:'none';
@@ -358,6 +435,7 @@ function settingsSheet(){
  <label class="f">Erinnerungen aufs Handy</label>
  <p class="sub">${perm==='granted'?'Auf diesem Gerät erlaubt. Morgens kommt, was heute dran ist, abends was noch offen ist.':ios&&!standalone?'Auf dem iPhone zuerst die App zum Home-Bildschirm hinzufügen (Teilen → „Zum Home-Bildschirm“) und von dort öffnen.':'Morgens kommt, was heute dran ist, abends was noch offen ist.'}</p>
  <div class="pacts"><button class="btn pri" data-act="push">${perm==='granted'?'Erinnerungen neu verbinden':'Erinnerungen aktivieren'}</button></div>
+ ${isAdmin()?`<label class="f">Admin</label><div class="pacts"><button class="btn pri" data-act="admin">Nutzer verwalten</button></div>`:''}
  <label class="f">Konto</label>
  <p class="sub">Benutzername: ${esc((auth.currentUser?.email||'').replace(UDOM,''))}. Gespeichert werden nur dein Name, deine Ziele, Gruppen und Strafen – keine E-Mail, keine Telefonnummer.</p>
  <div class="pacts"><button class="btn ghost" data-act="pwsheet">Passwort ändern</button><button class="btn ghost" data-act="logout">Abmelden</button></div>
@@ -490,7 +568,7 @@ async function createGroup(){
  const f=readGroupForm();if(!f.name){toast('Bitte einen Namen eingeben');return}
  const id=rid(),code=code6();
  await run(async()=>{
-  await setDoc(doc(fs,'groups',id),{...f,code,members:[me],names:{[me]:S.profile?.name||'Ich'}});
+  await setDoc(doc(fs,'groups',id),{...f,code,owner:me,members:[me],names:{[me]:S.profile?.name||'Ich'}});
   await setDoc(doc(fs,'joinCodes',code),{gid:id});
   await updateDoc(doc(fs,'users',me),{groups:arrayUnion(id)});
   closeSheet();pending.gid=id;pending.invite=true;ui.gid=id;ui.tab='woche';selectGroup();if(S.groups[id])openPending();
@@ -628,6 +706,9 @@ document.addEventListener('click',async e=>{
  if(d.g){tick(d.g,Number(d.i));return}
  if(d.edit){goalSheet(null,S.myGoals.find(g=>g.id===d.edit));return}
  if(d.new){goalSheet(d.new);return}
+ if(d.kick){if(b.dataset.sure)kickMember(d.kick);else{b.dataset.sure='1';b.textContent='Wirklich?'}return}
+ if(d.approve){approveUser(d.approve);return}
+ if(d.block){if(b.dataset.sure)blockUser(d.block);else{b.dataset.sure='1';b.textContent='Wirklich sperren?'}return}
  if('qd' in d){$('#tdue').value=d.qd===''?'':addDays(today(),Number(d.qd));return}
  if(d.pay){const x=S.g.debts.find(z=>z.id===d.pay);if(x)run(()=>updateDoc(doc(fs,'groups',ui.gid,'debts',x.id),x.paid?{paid:false,paidOn:null}:{paid:true,paidOn:today()}));return}
  switch(d.act){
@@ -640,7 +721,7 @@ document.addEventListener('click',async e=>{
   case 'delsheet':delSheet();return;
   case 'delall':deleteAccount();return;
   case 'setname':{const n=$('#myName').value.trim();if(!n){toast('Bitte deinen Namen eingeben');return}
-   await run(()=>setDoc(doc(fs,'users',me),{name:n,groups:S.profile?.groups||[]},{merge:true}));return}
+   await run(()=>setDoc(doc(fs,'users',me),{name:n,user:(auth.currentUser?.email||'').replace(UDOM,''),groups:S.profile?.groups||[]},{merge:true}));return}
   case 'logout':closeSheet();await signOut(auth);return;
   case 'settings':settingsSheet();return;
   case 'push':enablePush();return;
@@ -653,6 +734,9 @@ document.addEventListener('click',async e=>{
   case 'copyinvite':{const g=grp(),t=`Komm in meine Accountability-Gruppe „${g.name}“: ${location.origin+location.pathname} – Code: ${g.code}`;
    try{await navigator.clipboard.writeText(t);toast('Einladung kopiert')}catch(err){try{await navigator.share({text:t})}catch(e2){toast('Code: '+g.code)}}return}
   case 'newtodo':todoSheet();return;
+  case 'admin':adminSheet();return;
+  case 'newcode':{const g=grp();if(g&&canManage(g)){const c=await run(()=>rotateCode(g));if(c){closeSheet();toast('Neuer Gruppencode: '+c)}}return}
+  case 'cleanapproved':await run(async()=>{for(const id of drawAdmin.orphan||[])await deleteDoc(doc(fs,'approved',id))});await drawAdmin2();return;
   case 'cleartodos':if(b.dataset.sure){await run(async()=>{const bt=writeBatch(fs);for(const x of S.todos.filter(t=>t.done))bt.delete(doc(fs,'users',me,'todos',x.id));await bt.commit()})}else{b.dataset.sure='1';b.textContent='Wirklich alle löschen?'}return;
   case 'newweek':weekSheet(false);return;
   case 'editweek':weekSheet(true);return;
@@ -696,8 +780,18 @@ function selectGroup(){
  render();
 }
 function subscribe(){
- unsubs.splice(0).forEach(f=>f());
+ unsubs.splice(0).forEach(f=>f());S.mainOn=false;
+ unsubs.push(onSnapshot(doc(fs,'approved',me),s=>{
+  S.approved=s.exists();
+  if(isAdmin()&&!s.exists())setDoc(doc(fs,'approved',me),{at:today(),by:me}).catch(e=>console.error(e));
+  if((S.approved||isAdmin())&&!S.mainOn)subscribeMain();
+  if(!S.approved&&!isAdmin()&&S.mainOn){S.mainOn=false;subscribe();return}
+  render();
+ },e=>{console.error(e);S.approved=false;render()}));
  unsubs.push(onSnapshot(doc(fs,'users',me),s=>{S.profile=s.exists()?s.data():null;S.profileLoaded=true;render()},e=>{console.error(e);S.profileLoaded=true;render()}));
+}
+function subscribeMain(){
+ S.mainOn=true;
  unsubs.push(onSnapshot(query(collection(fs,'groups'),where('members','array-contains',me)),s=>{
   S.groups={};s.docs.forEach(x=>S.groups[x.id]={...x.data(),id:x.id});S.groupsLoaded=true;
   if(pending.gid&&S.groups[pending.gid])openPending();
@@ -713,7 +807,7 @@ let fs;
 try{fs=initializeFirestore(fbApp,{localCache:persistentLocalCache()})}catch(e){fs=getFirestore(fbApp)}
 onAuthStateChanged(auth,u=>{
  unsubs.splice(0).forEach(f=>f());gUnsubs.splice(0).forEach(f=>f());
- Object.assign(S,{profile:null,profileLoaded:false,groups:{},groupsLoaded:false,weeks:[],weeksLoaded:false,myGoals:[],todos:[],names:{},g:{gid:null,goals:[],debts:[],closed:{},loaded:{}}});
+ Object.assign(S,{approved:null,profile:null,profileLoaded:false,groups:{},groupsLoaded:false,weeks:[],weeksLoaded:false,myGoals:[],todos:[],names:{},g:{gid:null,goals:[],debts:[],closed:{},loaded:{}}});
  Object.assign(ui,{gid:'me',tab:'woche',view:null});
  if(!u){me=null;authState='out';render();return}
  me=u.uid;authState='in';subscribe();render();

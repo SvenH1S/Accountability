@@ -13,3 +13,7 @@ self.FIREBASE_CONFIG = {
 // Web-Push-Schlüssel (Schritt 6): Firebase → Projekteinstellungen →
 // Cloud Messaging → Web-Push-Zertifikate → "Schlüsselpaar"
 self.VAPID_KEY = "BEjzShp9ZClMurYHfJFUYImYlD9jgL0wbkSd_Wih2AmxPvwXebZAxl2Lzhs3pXeC8ZXclUXtEMa58kns4blEnS4";
+
+// Admin-Konto (Nutzer-UID aus Firebase → Authentication → Nutzer).
+// Nur dieses Konto sieht „Nutzer verwalten“ und darf freischalten/sperren.
+self.ADMIN_UID = "ud9wMByEeXNqO2Ef8voLVg0RYHi2";
