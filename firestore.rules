@@ -1,0 +1,56 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function isMember(gid) {
+      return signedIn() && me() in get(/databases/$(db)/documents/groups/$(gid)).data.members;
+    }
+    // In "names" darf jeder nur seinen eigenen Eintrag ändern
+    function onlyOwnName() {
+      return request.resource.data.get('names', {}).diff(resource.data.get('names', {})).affectedKeys().hasOnly([me()]);
+    }
+
+    // Eigenes Profil: nur du selbst
+    match /users/{uid} {
+      allow read, write: if signedIn() && me() == uid;
+      match /goals/{id} { allow read, write: if signedIn() && me() == uid; }
+      // Persönliche To-dos – nur für dich
+      match /todos/{id} { allow read, write: if signedIn() && me() == uid; }
+      match /joins/{gid} { allow read, write: if signedIn() && me() == uid; }
+    }
+
+    // Push-Geräte: nur du selbst
+    match /tokens/{uid} { allow read, write: if signedIn() && me() == uid; }
+
+    // Gemeinsamer Wochenkalender (enthält nur KW und Daten)
+    match /weeks/{id} { allow read, write: if signedIn(); }
+
+    // Beitrittscodes: einzeln abrufbar, nicht auflistbar
+    match /joinCodes/{code} {
+      allow get, create: if signedIn();
+      allow delete: if signedIn() && isMember(resource.data.gid);
+      allow list, update: if false;
+    }
+
+    match /groups/{gid} {
+      allow read: if signedIn() && me() in resource.data.members;
+      allow create: if signedIn()
+        && request.resource.data.members == [me()]
+        && request.resource.data.get('names', {}).keys().hasOnly([me()]);
+      allow update: if signedIn() && onlyOwnName() && (
+        me() in resource.data.members ||
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'names'])
+          && request.resource.data.members.toSet() == resource.data.members.toSet().union([me()].toSet())
+          && get(/databases/$(db)/documents/users/$(me())/joins/$(gid)).data.code == resource.data.code
+        )
+      );
+      // Löschen nur durch das letzte Mitglied
+      allow delete: if signedIn() && resource.data.members == [me()];
+
+      // Ziele (Kopien), Strafen, Wochenabschlüsse der Gruppe
+      match /{sub}/{id} { allow read, write: if isMember(gid); }
+    }
+  }
+}
