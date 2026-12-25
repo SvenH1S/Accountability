@@ -20,7 +20,8 @@ const eur = n => (Math.round(n * 100) / 100).toLocaleString('de-DE') + ' €';
 const weeks = await docs(db.collection('weeks'));
 const week = weeks.filter(w => w.start <= today && today <= w.end).sort((a, b) => b.start.localeCompare(a.start))[0];
 const lastEnded = weeks.filter(w => w.end < today).sort((a, b) => b.end.localeCompare(a.end))[0];
-const users = await docs(db.collection('users'));
+const approvedIds = new Set((await db.collection('approved').get()).docs.map(d => d.id));
+const users = (await docs(db.collection('users'))).filter(u => approvedIds.has(u.id));
 const groups = await docs(db.collection('groups'));
 console.log({ today, hour, mode, wd, week: week?.id, lastEnded: lastEnded?.id, users: users.length, groups: groups.length });
 
