@@ -43,6 +43,25 @@ const nameOf=uid=>{if(uid==='pot')return 'Gruppentopf';if(uid===me)return S.prof
 const UDOM='@accountability.local';
 const uname=v=>String(v||'').trim().toLowerCase();
 const validU=u=>/^[a-z0-9._-]{3,30}$/.test(u);
+/* --- Wiederherstellungscode: Passwort wird mit dem Code verschlüsselt gespeichert --- */
+const RC='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const genCode=()=>{const a=new Uint8Array(16);crypto.getRandomValues(a);return [...a].map(b=>RC[b%32]).join('').match(/.{4}/g).join('-')};
+const normCode=c=>String(c||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const b64=u=>btoa(String.fromCharCode(...new Uint8Array(u)));
+const ub64=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
+async function kdf(secret,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),'PBKDF2',false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:210000,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function seal(secret,text){const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+ const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},await kdf(secret,salt),new TextEncoder().encode(text));return{s:b64(salt),iv:b64(iv),ct:b64(ct)}}
+async function unseal(secret,o){const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:ub64(o.iv)},await kdf(secret,ub64(o.s)),ub64(o.ct));return new TextDecoder().decode(pt)}
+const myUser=()=>(auth.currentUser?.email||'').replace(UDOM,'');
+async function setupRecovery(pw,code){
+ code=code||genCode();const n=normCode(code),uid=auth.currentUser.uid;
+ await setDoc(doc(fs,'recovery',myUser()),await seal(n,pw));
+ await setDoc(doc(fs,'users',uid),{rk:await seal(pw,n)},{merge:true});
+ return code;
+}
+const tempPw=()=>{const a=new Uint8Array(10);crypto.getRandomValues(a);return [...a].map(b=>'abcdefghjkmnpqrstuvwxyz23456789'[b%31]).join('')};
 const weeksSorted=()=>[...S.weeks].sort((a,b)=>a.start<b.start?-1:a.start>b.start?1:0);
 function curWeek(){
  const ws=weeksSorted();if(!ws.length)return null;
@@ -137,7 +156,7 @@ function todayBox(w){
 function meView(){
  const w=curWeek();
  if(!w)return `<div class="empty">Noch keine Woche angelegt.<div class="acts"><button class="btn pri" data-act="newweek">Erste Woche anlegen</button></div></div>`+noGroupsHint();
- let h=weekHead(w)+todayBox(w);
+ let h=(S.profile&&!S.profile.rk?`<div class="banner"><span>Sichere dein Konto: Erstelle einen Wiederherstellungscode für den Fall, dass du dein Passwort vergisst.</span><button class="btn sm pri" data-act="rcsheet">Erstellen</button></div>`:'')+weekHead(w)+todayBox(w);
  const all=['month','big','small'].map(k=>[k,myGoalsFor(w,k)]);
  if(all.every(([k,g])=>!g.length)){
   const ws=weeksSorted(),i=ws.findIndex(x=>x.id===w.id),prev=ws[i-1];
@@ -270,7 +289,7 @@ function renderAuth(){
  <label class="f" for="em">Benutzername (3–30 Zeichen: a–z, 0–9, . _ -)</label><input class="in" type="text" id="em" autocomplete="username" autocapitalize="off" spellcheck="false">
  <label class="f" for="pw">Passwort (mind. 8 Zeichen)</label><input class="in" type="password" id="pw" autocomplete="current-password">
  <div class="pacts"><button class="btn pri" data-act="login">Anmelden</button><button class="btn ghost" data-act="register">Konto erstellen</button></div>
- <p class="sub" style="margin:10px 0 0">Merk dir Benutzername und Passwort gut. Ohne E-Mail lässt sich ein vergessenes Passwort nicht zurücksetzen.</p></section>`;
+ <button class="add" data-act="forgot">Passwort vergessen?</button></section>`;
 }
 function renderName(){
  if($('#myName'))return;
@@ -397,6 +416,7 @@ async function drawAdmin(){
   const list=us.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.id!==me);
   const pend=list.filter(u=>!ok.has(u.id)),act=list.filter(u=>ok.has(u.id));
   const row=(u,on)=>`<div class="debt"><div class="d"><b data-u>${esc(u.name||'Ohne Namen')}</b><small>${esc(u.user||'Benutzername unbekannt')} · ${(u.groups||[]).length} Gruppe(n)</small></div>
+   <button class="btn sm ghost" data-pwreset="${esc(u.id)}" data-user="${esc(u.user||'')}">Passwort</button>
    ${on?`<button class="btn sm ghost danger" data-block="${esc(u.id)}">Sperren</button>`:`<button class="btn sm pri" data-approve="${esc(u.id)}">Freischalten</button>`}</div>`;
   const orphan=[...ok].filter(id=>id!==me&&!list.some(u=>u.id===id));
   const div=document.createElement('div');
@@ -408,6 +428,16 @@ async function drawAdmin(){
   box.replaceWith(div);
   drawAdmin.orphan=orphan;
  }catch(e){console.error(e);box.textContent='Konnte Nutzer nicht laden. Sind die neuen Regeln veröffentlicht?'}
+}
+async function adminReset(uid,user){
+ const pw=tempPw();
+ const ok=await run(async()=>{await setDoc(doc(fs,'resets',uid),{pw,user:user||'',at:today()});return true},'Speichern fehlgeschlagen');
+ if(!ok)return;
+ openSheet(`<h2>Passwort zurücksetzen</h2>
+ <p class="sub">Vorläufiges Passwort für ${esc(user||'diesen Nutzer')}:</p>
+ <div class="invite"><div class="code" data-u style="font-size:24px;letter-spacing:2px">${esc(pw)}</div></div>
+ <p class="sub">Es wird beim nächsten Lauf (ca. alle 15 Minuten) aktiv. Schneller: GitHub → Actions → „Passwort-Resets“ → „Run workflow“. Danach kann sich die Person damit anmelden und unter dem Zahnrad ein eigenes Passwort und einen neuen Wiederherstellungscode erstellen.</p>
+ <div class="pacts"><button class="btn" data-copy="${esc(pw)}">Kopieren</button><button class="btn pri" data-sheet="cancel">Fertig</button></div>`);
 }
 async function approveUser(uid){await run(()=>setDoc(doc(fs,'approved',uid),{at:today(),by:me}));await drawAdmin2()}
 async function blockUser(uid){
@@ -461,12 +491,53 @@ function settingsSheet(){
  </div>
  <div class="pacts"><button class="btn pri" data-act="push">${perm==='granted'?'Erinnerungen neu verbinden':'Erinnerungen aktivieren'}</button><button class="btn ghost" data-act="testpush">Test-Benachrichtigung</button></div>
  ${isAdmin()?`<label class="f">Admin</label><div class="pacts"><button class="btn pri" data-act="admin">Nutzer verwalten</button></div>`:''}
+ <label class="f">Wiederherstellungscode</label>
+ <p class="sub">${S.profile?.rk?'Eingerichtet. Damit kannst du ein vergessenes Passwort selbst zurücksetzen.':'Noch nicht eingerichtet. Ohne Code kann ein vergessenes Passwort nur der Admin zurücksetzen.'}</p>
+ <div class="pacts"><button class="btn ghost" data-act="rcsheet">${S.profile?.rk?'Neuen Code erstellen':'Code erstellen'}</button></div>
  <label class="f">Konto</label>
  <p class="sub">Benutzername: ${esc((auth.currentUser?.email||'').replace(UDOM,''))}. Gespeichert werden nur dein Name, deine Ziele, Gruppen und Strafen – keine E-Mail, keine Telefonnummer.</p>
  <div class="pacts"><button class="btn ghost" data-act="pwsheet">Passwort ändern</button><button class="btn ghost" data-act="logout">Abmelden</button></div>
  <div class="pacts"><button class="btn ghost danger" data-act="delsheet">Konto & alle Daten löschen</button></div>
  <div class="pacts"><button class="btn ghost" data-sheet="cancel">Schließen</button></div>`);
  checkToken();
+}
+function codeSheet(code,fresh){
+ openSheet(`<h2>Wiederherstellungscode</h2>
+ <p class="sub">Mit diesem Code kannst du dein Passwort selbst zurücksetzen, falls du es vergisst. Speichere ihn jetzt, z. B. als Screenshot oder im Passwort-Manager. Er wird nur dieses eine Mal angezeigt.</p>
+ <div class="invite"><div class="code" data-u style="font-size:22px;letter-spacing:2px">${esc(code)}</div></div>
+ <div class="pacts"><button class="btn" data-copy="${esc(code)}">Kopieren</button><button class="btn pri" data-sheet="cancel">Ich habe ihn gespeichert</button></div>`);
+}
+function forgotSheet(){
+ openSheet(`<h2>Passwort vergessen</h2>
+ <label class="f" for="fu">Benutzername</label><input type="text" id="fu" autocomplete="username" autocapitalize="off" value="${esc($('#em')?.value||'')}">
+ <label class="f" for="fc">Wiederherstellungscode</label><input type="text" id="fc" autocapitalize="characters" autocomplete="off" placeholder="XXXX-XXXX-XXXX-XXXX">
+ <label class="f" for="fp">Neues Passwort (mind. 8 Zeichen)</label><input class="in" type="password" id="fp" autocomplete="new-password">
+ <p class="sub">Keinen Code? Dann bitte den Admin, dein Passwort zurückzusetzen.</p>
+ <div class="pacts"><button class="btn ghost" data-sheet="cancel">Abbrechen</button><button class="btn pri" data-act="forgotgo">Passwort zurücksetzen</button></div>`);
+}
+async function forgotGo(){
+ const u=uname($('#fu').value),c=normCode($('#fc').value),np=$('#fp').value;
+ if(!validU(u)||c.length!==16){toast('Bitte Benutzername und Code prüfen');return}
+ if(np.length<8){toast('Neues Passwort: mindestens 8 Zeichen');return}
+ toast('Wird geprüft …');
+ let old;
+ try{const s=await getDoc(doc(fs,'recovery',u));
+  if(!s.exists()){toast('Für diesen Benutzernamen gibt es keinen Wiederherstellungscode');return}
+  try{old=await unseal(c,s.data())}catch(e){toast('Der Code stimmt nicht');return}
+ }catch(e){console.error(e);toast('Zurücksetzen fehlgeschlagen');return}
+ try{await signInWithEmailAndPassword(auth,u+UDOM,old)}catch(e){toast('Der Code ist veraltet – bitte den Admin fragen');return}
+ try{await updatePassword(auth.currentUser,np);await setupRecovery(np,c);closeSheet();toast('Passwort geändert')}
+ catch(e){console.error(e);toast('Zurücksetzen fehlgeschlagen')}
+}
+function rcSheet(){
+ openSheet(`<h2>Wiederherstellungscode</h2>
+ <p class="sub">${S.profile?.rk?'Ein neuer Code ersetzt den alten. Der alte funktioniert danach nicht mehr.':'Mit dem Code kannst du ein vergessenes Passwort selbst zurücksetzen.'}</p>
+ <label class="f" for="rcpw">Passwort zur Bestätigung</label><input class="in" type="password" id="rcpw" autocomplete="current-password">
+ <div class="pacts"><button class="btn ghost" data-sheet="cancel">Abbrechen</button><button class="btn pri" data-act="rcgo">Code erstellen</button></div>`);
+}
+async function rcGo(){
+ const pw=$('#rcpw').value;if(!pw){toast('Bitte Passwort eingeben');return}
+ try{await reauth(pw);codeSheet(await setupRecovery(pw))}catch(e){console.error(e);toast(authMsg(e))}
 }
 function pwSheet(){
  openSheet(`<h2>Passwort ändern</h2>
@@ -483,7 +554,9 @@ function delSheet(){
 async function reauth(pw){const u=auth.currentUser;await reauthenticateWithCredential(u,EmailAuthProvider.credential(u.email,pw));return u}
 async function changePassword(){
  const o=$('#pwold').value,n=$('#pwnew').value;if(n.length<8){toast('Neues Passwort: mindestens 8 Zeichen');return}
- try{const u=await reauth(o);await updatePassword(u,n);closeSheet();toast('Passwort geändert')}catch(e){toast(authMsg(e))}
+ try{const u=await reauth(o);await updatePassword(u,n);
+  if(S.profile?.rk){try{await setupRecovery(n,await unseal(o,S.profile.rk))}catch(e){toast('Bitte einen neuen Wiederherstellungscode erstellen');closeSheet();return}}
+  closeSheet();toast('Passwort geändert')}catch(e){toast(authMsg(e))}
 }
 async function deleteAccount(){
  const pw=$('#pwdel').value;if(!pw){toast('Bitte Passwort eingeben');return}
@@ -502,6 +575,7 @@ async function deleteAccount(){
     await updateDoc(doc(fs,'groups',g.id),{members:arrayRemove(me),['names.'+me]:deleteField()});
    }
   }
+  try{await deleteDoc(doc(fs,'recovery',myUser()))}catch(e){}
   for(const c of ['goals','joins','todos']){const ss=await getDocs(collection(fs,'users',me,c));for(const x of ss.docs)await deleteDoc(x.ref)}
   try{await deleteDoc(doc(fs,'tokens',me))}catch(e){}
   await deleteDoc(doc(fs,'users',me));
@@ -629,6 +703,10 @@ async function leaveGroup(){
 }
 async function enablePush(){
  try{
+  // Erst fragen (direkt beim Tippen), sonst blockieren manche Browser die Abfrage
+  let perm0='Notification' in window?Notification.permission:'none';
+  if(perm0==='default'){try{perm0=await Notification.requestPermission()}catch(e){}}
+  if(perm0==='denied'){toast('Benachrichtigungen sind für diese App blockiert – bitte in den Einstellungen des Handys erlauben');return}
   if(!(await isSupported())){toast(/iPhone|iPad/.test(navigator.userAgent)?'Erst zum Home-Bildschirm hinzufügen und von dort öffnen':'Dieser Browser unterstützt keine Push-Nachrichten');return}
   if(!self.VAPID_KEY||self.VAPID_KEY.startsWith('HIER')){toast('Der VAPID-Schlüssel fehlt noch in config.js');return}
   const perm=await Notification.requestPermission();if(perm!=='granted'){toast('Benachrichtigungen wurden nicht erlaubt');return}
@@ -744,6 +822,8 @@ document.addEventListener('click',async e=>{
  if(d.new){goalSheet(d.new);return}
  if(d.kick){if(b.dataset.sure)kickMember(d.kick);else{b.dataset.sure='1';b.textContent='Wirklich?'}return}
  if(d.approve){approveUser(d.approve);return}
+ if(d.pwreset){if(b.dataset.sure)adminReset(d.pwreset,d.user);else{b.dataset.sure='1';b.textContent=T('Wirklich?')}return}
+ if(d.copy){try{await navigator.clipboard.writeText(d.copy);toast('Kopiert')}catch(e){toast(d.copy)}return}
  if(d.block){if(b.dataset.sure)blockUser(d.block);else{b.dataset.sure='1';b.textContent='Wirklich sperren?'}return}
  if('qd' in d){$('#tdue').value=d.qd===''?'':addDays(today(),Number(d.qd));return}
  if(d.pay){const x=S.g.debts.find(z=>z.id===d.pay);if(x)run(()=>updateDoc(doc(fs,'groups',ui.gid,'debts',x.id),x.paid?{paid:false,paidOn:null}:{paid:true,paidOn:today()}));return}
@@ -751,7 +831,12 @@ document.addEventListener('click',async e=>{
   case 'login':case 'register':{const u=uname($('#em').value),pw=$('#pw').value;
    if(!validU(u)){toast('Benutzername: 3–30 Zeichen, nur a–z, 0–9, . _ -');return}
    if(pw.length<(d.act==='register'?8:6)){toast('Passwort: mindestens 8 Zeichen');return}
-   try{d.act==='login'?await signInWithEmailAndPassword(auth,u+UDOM,pw):await createUserWithEmailAndPassword(auth,u+UDOM,pw)}catch(err){toast(authMsg(err))}return}
+   try{if(d.act==='login')await signInWithEmailAndPassword(auth,u+UDOM,pw);
+    else{await createUserWithEmailAndPassword(auth,u+UDOM,pw);try{codeSheet(await setupRecovery(pw),true)}catch(e){console.error(e)}}}catch(err){toast(authMsg(err))}return}
+  case 'forgot':forgotSheet();return;
+  case 'forgotgo':forgotGo();return;
+  case 'rcsheet':rcSheet();return;
+  case 'rcgo':rcGo();return;
   case 'pwsheet':pwSheet();return;
   case 'pwsave':changePassword();return;
   case 'delsheet':delSheet();return;
