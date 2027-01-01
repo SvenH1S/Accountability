@@ -6,11 +6,13 @@ import{getMessaging,getToken,onMessage,isSupported}from'https://www.gstatic.com/
 /* ---------- helpers ---------- */
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const KIND={month:{label:'Monatsziel',col:'#e89a52'},big:{label:'Großes Ziel',col:'#8fc3d6'},small:{label:'Kleines Ziel',col:'#c9b79c'}};
+const KIND={month:{label:'Monatsziel',col:'var(--em)'},big:{label:'Großes Ziel',col:'var(--ice)'},small:{label:'Kleines Ziel',col:'var(--sand)'}};
 const DEF_AMT={month:200,big:100,small:50};
 const MODES={split:'Aufteilen auf alle anderen',each:'Jeder andere bekommt den vollen Betrag',pot:'Gemeinsamer Gruppentopf'};
-const DAYS=['Mo','Di','Mi','Do','Fr','Sa','So'];
-const MON=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+const A=self.I18N_ARR||{days:['Mo','Di','Mi','Do','Fr','Sa','So'],wd:['So','Mo','Di','Mi','Do','Fr','Sa'],mon:['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember']};
+const T=s=>(self.tr?self.tr(s):s);
+const DAYS=A.days;
+const MON=A.mon;
 const pad=n=>String(n).padStart(2,'0');
 const ds=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const today=()=>ds(new Date());
@@ -90,7 +92,7 @@ function renderGroupBar(){
  const gs=Object.values(S.groups).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
  const open=S.todos.filter(t=>!t.done&&t.due&&t.due<=today()).length;
  $('#gbar').innerHTML=`<button data-gid="me" aria-pressed="${ui.gid==='me'}">Meine Ziele</button><button data-gid="todo" aria-pressed="${ui.gid==='todo'}">To-dos${open?` <span class="badge">${open}</span>`:''}</button>`+
-  gs.map(g=>`<button data-gid="${esc(g.id)}" aria-pressed="${ui.gid===g.id}">${esc(g.name)}</button>`).join('')+
+  gs.map(g=>`<button data-gid="${esc(g.id)}" aria-pressed="${ui.gid===g.id}" data-u>${esc(g.name)}</button>`).join('')+
   `<button data-act="groups" aria-label="Gruppen verwalten">+ Gruppe</button>`;
 }
 
@@ -108,9 +110,9 @@ function tickBtns(g,can,col){
 }
 function goalRows(gs,can,col,showGroups){
  return gs.map(g=>{
-  const chips=showGroups?(g.groups||[]).map(x=>S.groups[x]?`<span class="gch">${esc(S.groups[x].name)}</span>`:'').join(''):'';
+  const chips=showGroups?(g.groups||[]).map(x=>S.groups[x]?`<span class="gch" data-u>${esc(S.groups[x].name)}</span>`:'').join(''):'';
   return `<div class="row${done(g)?' ok':''}">
-  <button class="t" ${can?`data-edit="${esc(g.id)}"`:'disabled'}><b>${esc(g.text)}</b>${g.sub?`<small>${esc(g.sub)}</small>`:''}${(g.remind||[]).length?`<small>Erinnerung: ${(g.remind.length===7?'täglich':g.remind.map(d=>DAYS[d]).join(', '))}</small>`:''}${showGroups?`<span class="gchs">${chips||'<span class="gch none">nur für mich</span>'}</span>`:''}</button>
+  <button class="t" ${can?`data-edit="${esc(g.id)}"`:'disabled'}><b data-u>${esc(g.text)}</b>${g.sub?`<small data-u>${esc(g.sub)}</small>`:''}${(g.remind||[]).length?`<small>Erinnerung: ${(g.remind.length===7?'täglich':g.remind.map(d=>DAYS[d]).join(', '))}</small>`:''}${showGroups?`<span class="gchs">${chips||'<span class="gch none">nur für mich</span>'}</span>`:''}</button>
   <div class="ticks">${tickBtns(g,can,col)}</div></div>`}).join('');
 }
 function card(kind,gs,can,w,opt){
@@ -130,7 +132,7 @@ function todayBox(w){
  const due=t<w.start||t>w.end?[]:S.myGoals.filter(g=>(g.weekId===w.id||(g.kind==='month'&&g.month===w.month))&&(g.remind||[]).includes(d)&&!done(g)).map(g=>g.text);
  const tds=S.todos.filter(x=>!x.done&&x.due&&x.due<=t).map(x=>x.text+(x.due<t?' (überfällig)':''));
  const all=[...due,...tds];
- return all.length?`<div class="today"><h2>Heute dran · ${DAYS[d]}</h2><ul>${all.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:'';
+ return all.length?`<div class="today"><h2>Heute dran · ${DAYS[d]}</h2><ul>${all.map(x=>`<li data-u>${esc(x)}</li>`).join('')}</ul></div>`:'';
 }
 function meView(){
  const w=curWeek();
@@ -159,7 +161,7 @@ function groupWeek(g){
  let h=weekHead(w);
  if(closed)h+=`<div class="banner closed"><span>Woche in dieser Gruppe abgeschlossen</span><button class="btn sm ghost" data-act="reopen">Wieder öffnen</button></div>`;
  else if(t>w.end)h+=`<div class="banner"><span>Die Woche ist vorbei. Zeit für die Abrechnung.</span><button class="btn sm pri" data-act="close">Abschließen</button></div>`;
- h+=`<div class="mem">${members.map(u=>`<button data-view="${esc(u)}" aria-pressed="${u===v}">${esc(nameOf(u))}</button>`).join('')}</div>`;
+ h+=`<div class="mem">${members.map(u=>`<button data-view="${esc(u)}" aria-pressed="${u===v}" data-u>${esc(nameOf(u))}</button>`).join('')}</div>`;
  const res=closed?.results?.[v]||{};
  const all=['month','big','small'].map(k=>[k,groupGoalsFor(v,w,k)]);
  if(all.every(([k,x])=>!x.length))h+=`<p class="empty">${v===me?'Du hast noch keine Ziele mit dieser Gruppe geteilt. Neue Ziele hier werden automatisch geteilt; bestehende teilst du unter „Meine Ziele“.':esc(nameOf(v))+' hat für diese Woche noch keine Ziele geteilt.'}</p>`;
@@ -172,8 +174,8 @@ function konto(g){
  const members=g.members||[];
  const bal=u=>open.filter(d=>d.to===u).reduce((a,d)=>a+Number(d.amt||0),0)-open.filter(d=>d.from===u).reduce((a,d)=>a+Number(d.amt||0),0);
  const potOpen=open.filter(d=>d.to==='pot').reduce((a,d)=>a+Number(d.amt||0),0),potPaid=paid.filter(d=>d.to==='pot').reduce((a,d)=>a+Number(d.amt||0),0);
- const rows=members.map(u=>{const b=bal(u);return `<div class="kv"><span>${esc(nameOf(u))}</span><span style="color:${b>0?'var(--ok)':b<0?'var(--bad)':'var(--ink)'}">${b>0?'+':''}${eur(b)}</span></div>`}).join('');
- const row=d=>`<div class="debt"><div class="d"><b>${esc(nameOf(d.from))} → ${esc(nameOf(d.to))}</b><small>${esc(KIND[d.kind]?.label||'')} · ${d.kind==='month'?esc(monthName(d.month)):'KW '+esc(d.kw)}${d.paid&&d.paidOn?' · bezahlt am '+dm(d.paidOn):''}</small></div>
+ const rows=members.map(u=>{const b=bal(u);return `<div class="kv"><span data-u>${esc(nameOf(u))}</span><span style="color:${b>0?'var(--ok)':b<0?'var(--bad)':'var(--ink)'}">${b>0?'+':''}${eur(b)}</span></div>`}).join('');
+ const row=d=>`<div class="debt"><div class="d"><b data-u>${esc(nameOf(d.from))} → ${esc(nameOf(d.to))}</b><small>${esc(KIND[d.kind]?.label||'')} · ${d.kind==='month'?esc(monthName(d.month)):'KW '+esc(d.kw)}${d.paid&&d.paidOn?' · bezahlt am '+dm(d.paidOn):''}</small></div>
   <span class="eur">${eur(Number(d.amt||0))}</span><button class="btn sm ${d.paid?'ghost':'pri'}" data-pay="${esc(d.id)}">${d.paid?'Rückgängig':'Bezahlt'}</button></div>`;
  const sorted=a=>[...a].sort((x,y)=>(y.created||'').localeCompare(x.created||''));
  return `<section class="card month"><div class="ch"><span class="lab" style="color:var(--em)">Offene Salden</span></div>${rows}
@@ -192,17 +194,17 @@ function verlauf(g){
    vals.forEach(x=>{all++;if(x)ok++});
    if(!stop&&vals.length){if(vals.every(Boolean))streak++;else stop=true}}
   return {ok,all,streak,q:all?Math.round(ok/all*100):0}};
- const cards=members.map(u=>{const x=stat(u);return `<div class="stat"><h3>${esc(nameOf(u))}</h3>
+ const cards=members.map(u=>{const x=stat(u);return `<div class="stat"><h3 data-u>${esc(nameOf(u))}</h3>
   <div class="kv"><span>Erfüllt</span><span>${x.q} %</span></div><div class="bar"><i style="width:${x.q}%"></i></div>
   <div class="kv"><span>Ziele</span><span>${x.ok} / ${x.all}</span></div><div class="kv"><span>Serie ohne Strafe</span><span>${x.streak} Wo.</span></div></div>`}).join('');
  const chip=(l,v)=>v===null||v===undefined?'':`<span class="chip ${v?'y':'n'}">${l} ${v?'✓':'✗'}</span>`;
  const rows=[...closed].reverse().map(w=>`<div class="hist"><div><div class="kw" style="font-size:18px">KW ${esc(w.kw)}</div><div class="dates">${dm(w.start)}–${dm(w.end)}</div></div>
-  <div>${members.map(u=>{const r=w.results?.[u]||{};return `<div class="chips" style="margin:2px 0"><span class="chip">${esc(nameOf(u))}</span>${chip('Monat',r.month)}${chip('Groß',r.big)}${chip('Klein',r.small)}</div>`}).join('')}</div></div>`).join('');
+  <div>${members.map(u=>{const r=w.results?.[u]||{};return `<div class="chips" style="margin:2px 0"><span class="chip" data-u>${esc(nameOf(u))}</span>${chip('Monat',r.month)}${chip('Groß',r.big)}${chip('Klein',r.small)}</div>`}).join('')}</div></div>`).join('');
  return `<div class="grid2">${cards}</div><section class="card">${rows}</section>`;
 }
 
 /* ---------- to-dos ---------- */
-const WD=['So','Mo','Di','Mi','Do','Fr','Sa'];
+const WD=A.wd;
 function dueLabel(x){
  if(!x.due)return '';
  const t=today(),tm=addDays(t,1);
@@ -218,7 +220,7 @@ function remLabel(r){
 function todoRow(x){
  const rl=remLabel(x.remind);
  return `<div class="row td${x.done?' ok':''}"><button class="tdc${x.done?' on':''}" data-td="${esc(x.id)}" aria-label="${esc(x.text)} ${x.done?'wieder öffnen':'erledigt'}"></button>
- <button class="t" data-tedit="${esc(x.id)}"><b>${esc(x.text)}</b>${x.note?`<small>${esc(x.note)}</small>`:''}${dueLabel(x)||rl?`<small class="tdm">${dueLabel(x)}${rl?`<span>${esc(rl)}</span>`:''}</small>`:''}</button></div>`;
+ <button class="t" data-tedit="${esc(x.id)}"><b data-u>${esc(x.text)}</b>${x.note?`<small data-u>${esc(x.note)}</small>`:''}${dueLabel(x)||rl?`<small class="tdm">${dueLabel(x)}${rl?`<span>${esc(rl)}</span>`:''}</small>`:''}</button></div>`;
 }
 function todoView(){
  const t=today(),open=S.todos.filter(x=>!x.done),dn=S.todos.filter(x=>x.done);
@@ -281,7 +283,7 @@ function renderWait(){
  const u=(auth.currentUser?.email||'').replace(UDOM,'');
  $('#app').innerHTML=`<section class="card"><div class="ch"><span class="lab" style="color:var(--em)">Warte auf Freischaltung</span></div>
  <p class="sub" style="margin:0 0 8px">Dein Konto ist angelegt, muss aber erst vom Admin freigeschaltet werden. Sag ihm deinen Benutzernamen:</p>
- <div class="invite"><div class="code" style="font-size:24px;letter-spacing:1px">${esc(u)}</div></div>
+ <div class="invite"><div class="code" style="font-size:24px;letter-spacing:1px" data-u>${esc(u)}</div></div>
  <p class="sub" style="margin:10px 0 0">Sobald du freigeschaltet bist, geht die App hier von selbst weiter.</p>
  <div class="pacts"><button class="btn ghost" data-act="logout">Abmelden</button></div></section>`;
 }
@@ -302,7 +304,7 @@ function goalSheet(kind,g){
  <label class="f">Erinnern an diesen Tagen</label>
  <div class="days">${DAYS.map((d,i)=>`<label><input type="checkbox" id="gd${i}" ${r.includes(i)?'checked':''}><span>${d}</span></label>`).join('')}</div>
  <label class="f">Teilen mit</label>
- ${gs.length?gs.map(x=>`<label class="check"><input type="checkbox" class="gshare" value="${esc(x.id)}" ${pre.includes(x.id)?'checked':''}> ${esc(x.name)}</label>`).join(''):'<p class="sub">Noch keine Gruppen – das Ziel gilt nur für dich.</p>'}
+ ${gs.length?gs.map(x=>`<label class="check"><input type="checkbox" class="gshare" value="${esc(x.id)}" ${pre.includes(x.id)?'checked':''}> <span data-u>${esc(x.name)}</span></label>`).join(''):'<p class="sub">Noch keine Gruppen – das Ziel gilt nur für dich.</p>'}
  <div class="pacts">${g?`<button class="btn ghost" data-sheet="gdel" data-id="${esc(g.id)}">Löschen</button>`:''}<button class="btn ghost" data-sheet="cancel">Abbrechen</button><button class="btn pri" data-sheet="gsave" data-id="${esc(g?.id||'')}">Speichern</button></div>`);
 }
 function weekSheet(edit){
@@ -325,7 +327,7 @@ function weekSheet(edit){
 function closeWeekSheet(){
  const w=curWeek(),g=grp(),amt=amounts(g);
  const lines=(g.members||[]).map(u=>{const r=evalMember(u,w);const parts=Object.entries(r).filter(([k,v])=>v!==null).map(([k,v])=>`${KIND[k].label}: ${v?'✓':'✗ '+amt[k]+' €'}`);
-  return `<div class="res"><b>${esc(nameOf(u))}</b><br>${parts.length?parts.join(' · '):'Keine Ziele geteilt'}</div>`}).join('');
+  return `<div class="res"><b data-u>${esc(nameOf(u))}</b><br>${parts.length?parts.join(' · '):'Keine Ziele geteilt'}</div>`}).join('');
  openSheet(`<h2>KW ${esc(w.kw)} abschließen</h2><p class="sub">Gruppe ${esc(g.name)}. Nicht erfüllte Ziele werden als offene Beträge ins Konto eingetragen (${esc(MODES[g.mode||'split'])}).${isLast(w)?' Letzte Woche des Monats: das Monatsziel wird mitgewertet.':''}</p>${lines}
  <div class="pacts"><button class="btn ghost" data-sheet="cancel">Abbrechen</button><button class="btn pri" data-sheet="wclose">Abschließen</button></div>`);
 }
@@ -352,12 +354,12 @@ function readGroupForm(){
 }
 function groupSetSheet(){
  const g=grp();if(!g)return;
- openSheet(`<h2>${esc(g.name)}</h2>
+ openSheet(`<h2 data-u>${esc(g.name)}</h2>
  <label class="f">Einladen</label>
- <div class="invite"><div class="code">${esc(g.code)}</div><p class="sub">Schick den Link und diesen Code. Wer ihn hat, kann der Gruppe beitreten.</p>
+ <div class="invite"><div class="code" data-u>${esc(g.code)}</div><p class="sub">Schick den Link und diesen Code. Wer ihn hat, kann der Gruppe beitreten.</p>
  <button class="btn" data-act="copyinvite">Einladung kopieren</button></div>
  <label class="f">Mitglieder</label>
- ${(g.members||[]).map(u=>`<div class="kv" style="align-items:center"><span>${esc(nameOf(u))}${u===g.owner?' · Ersteller':''}${u===me?' (du)':''}</span>${canManage(g)&&u!==me?`<button class="btn sm ghost danger" data-kick="${esc(u)}">Entfernen</button>`:''}</div>`).join('')}
+ ${(g.members||[]).map(u=>`<div class="kv" style="align-items:center"><span><span data-u>${esc(nameOf(u))}</span>${u===g.owner?' · Ersteller':''}${u===me?' (du)':''}</span>${canManage(g)&&u!==me?`<button class="btn sm ghost danger" data-kick="${esc(u)}">Entfernen</button>`:''}</div>`).join('')}
  ${canManage(g)?`<div class="pacts"><button class="btn sm ghost" data-act="newcode">Neuen Code erzeugen</button></div><p class="sub">Beim Entfernen wird automatisch ein neuer Code erzeugt, damit der alte nicht mehr funktioniert.</p>`:''}
  ${groupForm(g)}
  <div class="pacts"><button class="btn ghost" data-act="leave">Gruppe verlassen</button><button class="btn ghost" data-sheet="cancel">Schließen</button><button class="btn pri" data-act="savegroup">Speichern</button></div>`);
@@ -394,7 +396,7 @@ async function drawAdmin(){
   const ok=new Set(ap.docs.map(d=>d.id));
   const list=us.docs.map(d=>({id:d.id,...d.data()})).filter(u=>u.id!==me);
   const pend=list.filter(u=>!ok.has(u.id)),act=list.filter(u=>ok.has(u.id));
-  const row=(u,on)=>`<div class="debt"><div class="d"><b>${esc(u.name||'Ohne Namen')}</b><small>${esc(u.user||'Benutzername unbekannt')} · ${(u.groups||[]).length} Gruppe(n)</small></div>
+  const row=(u,on)=>`<div class="debt"><div class="d"><b data-u>${esc(u.name||'Ohne Namen')}</b><small>${esc(u.user||'Benutzername unbekannt')} · ${(u.groups||[]).length} Gruppe(n)</small></div>
    ${on?`<button class="btn sm ghost danger" data-block="${esc(u.id)}">Sperren</button>`:`<button class="btn sm pri" data-approve="${esc(u.id)}">Freischalten</button>`}</div>`;
   const orphan=[...ok].filter(id=>id!==me&&!list.some(u=>u.id===id));
   const div=document.createElement('div');
@@ -427,20 +429,44 @@ async function blockUser(uid){
  await drawAdmin2();
 }
 async function drawAdmin2(){const a=$('#adm');if(a){a.outerHTML='<p class="empty" id="adm">Lade …</p>';await drawAdmin()}}
+function dueTodayCount(){
+ const w=curWeek(),t=today(),d=wday(),tm=addDays(t,1);
+ const g=w&&t>=w.start&&t<=w.end?S.myGoals.filter(x=>(x.weekId===w.id||(x.kind==='month'&&x.month===w.month))&&(x.remind||[]).includes(d)&&!done(x)).length:0;
+ const td=S.todos.filter(x=>!x.done&&((x.remind?.days||[]).includes(d)||(x.remind?.dayOf&&x.due&&x.due<=t)||(x.remind?.dayBefore&&x.due===tm))).length;
+ return g+td;
+}
+async function checkToken(){
+ const el=$('#dtok');if(!el)return;
+ try{const s=await getDoc(doc(fs,'tokens',me));const n=s.exists()?(s.data().tokens||[]).length:0;el.textContent=T(n?'Ja':'Nein')+(n>1?` (${n})`:'')}catch(e){el.textContent='?'}
+}
+async function testPush(){
+ if(!('Notification' in window)||Notification.permission!=='granted'){toast('Bitte zuerst Erinnerungen erlauben');return}
+ try{const reg=await navigator.serviceWorker.getRegistration('./')||await navigator.serviceWorker.register('./firebase-messaging-sw.js');
+  await reg.showNotification('Accountability',{body:T('Test: Benachrichtigungen funktionieren auf diesem Gerät.'),icon:'icons/icon-192.png'})}catch(e){console.error(e);toast('Aktivieren fehlgeschlagen')}
+}
 function settingsSheet(){
  const ios=/iPhone|iPad/.test(navigator.userAgent),standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
  const perm=('Notification' in window)?Notification.permission:'none';
  openSheet(`<h2>Einstellungen</h2>
  <label class="f" for="nn">Dein Name</label><input type="text" id="nn" value="${esc(S.profile?.name||'')}"><div class="pacts"><button class="btn" data-sheet="nsave">Name speichern</button></div>
+ <div class="f2"><div><label class="f" for="thm">Design</label><select id="thm">${Object.entries(self.THEMES).map(([k,t])=>`<option value="${k}" ${k===self.THEME?'selected':''} data-u>${esc(t.name[self.LANG]||t.name.de)}</option>`).join('')}</select></div>
+ <div><label class="f" for="lng">Sprache</label><select id="lng">${Object.entries(self.LANGS).map(([k,n])=>`<option value="${k}" ${k===self.LANG?'selected':''} data-u>${n}</option>`).join('')}</select></div></div>
  <label class="f">Erinnerungen aufs Handy</label>
- <p class="sub">${perm==='granted'?'Auf diesem Gerät erlaubt. Morgens kommt, was heute dran ist, abends was noch offen ist.':ios&&!standalone?'Auf dem iPhone zuerst die App zum Home-Bildschirm hinzufügen (Teilen → „Zum Home-Bildschirm“) und von dort öffnen.':'Morgens kommt, was heute dran ist, abends was noch offen ist.'}</p>
- <div class="pacts"><button class="btn pri" data-act="push">${perm==='granted'?'Erinnerungen neu verbinden':'Erinnerungen aktivieren'}</button></div>
+ <p class="sub">${ios&&!standalone?'Auf dem iPhone zuerst die App zum Home-Bildschirm hinzufügen (Teilen → „Zum Home-Bildschirm“) und von dort öffnen.':'Morgens kommt, was heute dran ist, abends was noch offen ist.'}</p>
+ <div class="diag">
+  <div class="kv"><span>Als App geöffnet</span><span>${standalone?'Ja':'Nein'}</span></div>
+  <div class="kv"><span>Benachrichtigungen</span><span>${perm==='granted'?'erlaubt':perm==='denied'?'blockiert':perm==='default'?'noch nicht gefragt':'nicht unterstützt'}</span></div>
+  <div class="kv"><span>Gerät registriert</span><span id="dtok">wird geprüft …</span></div>
+  <div class="kv"><span>Heute fällige Erinnerungen</span><span>${dueTodayCount()}</span></div>
+ </div>
+ <div class="pacts"><button class="btn pri" data-act="push">${perm==='granted'?'Erinnerungen neu verbinden':'Erinnerungen aktivieren'}</button><button class="btn ghost" data-act="testpush">Test-Benachrichtigung</button></div>
  ${isAdmin()?`<label class="f">Admin</label><div class="pacts"><button class="btn pri" data-act="admin">Nutzer verwalten</button></div>`:''}
  <label class="f">Konto</label>
  <p class="sub">Benutzername: ${esc((auth.currentUser?.email||'').replace(UDOM,''))}. Gespeichert werden nur dein Name, deine Ziele, Gruppen und Strafen – keine E-Mail, keine Telefonnummer.</p>
  <div class="pacts"><button class="btn ghost" data-act="pwsheet">Passwort ändern</button><button class="btn ghost" data-act="logout">Abmelden</button></div>
  <div class="pacts"><button class="btn ghost danger" data-act="delsheet">Konto & alle Daten löschen</button></div>
  <div class="pacts"><button class="btn ghost" data-sheet="cancel">Schließen</button></div>`);
+ checkToken();
 }
 function pwSheet(){
  openSheet(`<h2>Passwort ändern</h2>
@@ -610,6 +636,7 @@ async function enablePush(){
   const msg=getMessaging(fbApp);
   const token=await getToken(msg,{vapidKey:self.VAPID_KEY,serviceWorkerRegistration:reg});
   await setDoc(doc(fs,'tokens',me),{tokens:arrayUnion(token),updated:today()},{merge:true});
+  updateDoc(doc(fs,'users',me),{lang:self.LANG}).catch(()=>{});
   onMessage(msg,p=>toast((p.notification?.title||'Erinnerung')+': '+(p.notification?.body||'')));
   closeSheet();toast('Erinnerungen aktiviert ✓');
  }catch(e){console.error(e);toast('Aktivieren fehlgeschlagen')}
@@ -623,27 +650,30 @@ async function makeWall(w,getItems,amt){
  const W=390,H=844,k=3,c=document.createElement('canvas');c.width=W*k;c.height=H*k;
  const x=c.getContext('2d');x.scale(k,k);
  const sp=v=>{if('letterSpacing' in x)x.letterSpacing=v+'px'};
- let g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#0b1219');g.addColorStop(.45,'#0e1820');g.addColorStop(1,'#16130f');x.fillStyle=g;x.fillRect(0,0,W,H);
- g=x.createRadialGradient(W/2,H*1.08,0,W/2,H*1.08,W*.85);g.addColorStop(0,'rgba(107,52,22,1)');g.addColorStop(1,'rgba(107,52,22,0)');x.fillStyle=g;x.fillRect(0,0,W,H);
- g=x.createRadialGradient(W*.85,0,0,W*.85,0,W*.7);g.addColorStop(0,'rgba(29,51,70,1)');g.addColorStop(1,'rgba(29,51,70,0)');x.fillStyle=g;x.fillRect(0,0,W,H);
+ const cs=getComputedStyle(document.documentElement),cv=n=>cs.getPropertyValue('--'+n).trim();
+ const col=c=>c.startsWith('var(')?cv(c.slice(6,-1)):c;
+ const glow=(c,cx,cy,r)=>{const gr=x.createRadialGradient(cx,cy,0,cx,cy,r);gr.addColorStop(0,c);gr.addColorStop(1,'rgba(0,0,0,0)');x.globalAlpha=1;x.fillStyle=gr;x.fillRect(0,0,W,H)};
+ let g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,cv('g1'));g.addColorStop(.45,cv('g2'));g.addColorStop(1,cv('g3'));x.fillStyle=g;x.fillRect(0,0,W,H);
+ glow(cv('glow1'),W/2,H*1.08,W*.85);
+ glow(cv('glow2'),W*.85,0,W*.7);
  const pts=[[0,95],[55,60],[90,78],[150,30],[195,62],[240,40],[300,75],[345,52],[390,70],[390,120],[0,120]];
- x.globalAlpha=.55;x.fillStyle='#132230';x.beginPath();pts.forEach(([a,b],i)=>x[i?'lineTo':'moveTo'](a,186+b));x.fill();x.globalAlpha=1;
- x.fillStyle='#c9b79c';x.font='italic 14px Gelasio, serif';x.textAlign='center';sp(0);
- x.fillText('Der Mann, der ich sein will, entsteht in dieser Woche.',W/2,220);
+ x.globalAlpha=.12;{const mg=x.createLinearGradient(0,186,0,306);mg.addColorStop(0,cv('ink'));mg.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=mg}x.beginPath();pts.forEach(([a,b],i)=>x[i?'lineTo':'moveTo'](a,186+b));x.fill();x.globalAlpha=1;
+ x.fillStyle=cv('sand');x.font='italic 14px Gelasio, serif';x.textAlign='center';sp(0);
+ x.fillText(T('Der Mann, der ich sein will, entsteht in dieser Woche.'),W/2,220);
  let y=248;const L=22,R=W-22,CW=R-L;
- x.textAlign='left';x.fillStyle='#EDE6DA';x.font='17px Anton, sans-serif';sp(1.5);x.fillText('KW '+w.kw,L,y+12);
- x.font='600 10.5px Inter, sans-serif';sp(2.2);x.fillStyle='#9fb0bd';x.textAlign='center';x.fillText(`${dm(w.start)} – ${dm(w.end)}`,W/2,y+11);
- x.textAlign='right';x.fillText(`WOCHE ${w.idx} / ${w.of}`,R,y+11);x.textAlign='left';
+ x.textAlign='left';x.fillStyle=cv('ink');x.font='17px Anton, sans-serif';sp(1.5);x.fillText(T('KW '+w.kw).toUpperCase(),L,y+12);
+ x.font='600 10.5px Inter, sans-serif';sp(2.2);x.fillStyle=cv('mut');x.textAlign='center';x.fillText(`${dm(w.start)} – ${dm(w.end)}`,W/2,y+11);
+ x.textAlign='right';x.fillText(`${T('Woche').toUpperCase()} ${w.idx} / ${w.of}`,R,y+11);x.textAlign='left';
  y+=26;
  const draw=(kind,items,dry)=>{
-  const K=KIND[kind],P=14;let h=P;
-  if(!dry){x.font='700 9.5px Inter, sans-serif';sp(2.4);x.fillStyle=K.col;x.fillText((kind==='month'?'MONATSZIEL '+monthName(w.month).toUpperCase():kind==='big'?'GROSSES ZIEL':'KLEINES ZIEL'),L+P,y+h+10);
+  const K={...KIND[kind],col:col(KIND[kind].col)},P=14;let h=P;
+  if(!dry){x.font='700 9.5px Inter, sans-serif';sp(2.4);x.fillStyle=K.col;x.fillText((T(KIND[kind].label)+(kind==='month'?' '+monthName(w.month):'')).toUpperCase(),L+P,y+h+10);
    if(amt&&amt[kind]){x.font='13px Anton, sans-serif';sp(1);const t=amt[kind]+' €',tw=x.measureText(t).width+16;rr(x,R-P-tw,y+h-2,tw,20,10);x.strokeStyle=K.col;x.lineWidth=1;x.stroke();x.fillText(t,R-P-tw+8,y+h+12.5);}}
   h+=24;
   if(kind==='month'&&items.length===1){
    const it=items[0];x.font='23px Anton, sans-serif';sp(.4);
-   const ls=wrap(x,it.text.toUpperCase(),CW-2*P);ls.forEach((l,i)=>{if(!dry){x.fillStyle='#EDE6DA';x.fillText(l,L+P,y+h+20+i*25)}});h+=ls.length*25+2;
-   if(it.sub){x.font='400 11.5px Inter, sans-serif';sp(0);const sl=wrap(x,it.sub,CW-2*P);sl.forEach((l,i)=>{if(!dry){x.fillStyle='#d9cbb6';x.fillText(l,L+P,y+h+12+i*15.5)}});h+=sl.length*15.5+4}
+   const ls=wrap(x,it.text.toUpperCase(),CW-2*P);ls.forEach((l,i)=>{if(!dry){x.fillStyle=cv('ink');x.fillText(l,L+P,y+h+20+i*25)}});h+=ls.length*25+2;
+   if(it.sub){x.font='400 11.5px Inter, sans-serif';sp(0);const sl=wrap(x,it.sub,CW-2*P);sl.forEach((l,i)=>{if(!dry){x.fillStyle=cv('mut');x.fillText(l,L+P,y+h+12+i*15.5)}});h+=sl.length*15.5+4}
    const n=Math.min(14,it.target||1),tk=(it.ticks||[]).length;
    if(!dry)for(let i=0;i<n;i++){x.beginPath();x.arc(L+P+8.5+i*24,y+h+12,8.5,0,7);x.strokeStyle=K.col;x.lineWidth=2;x.stroke();if(i<tk){x.fillStyle=K.col;x.fill()}}
    h+=26;
@@ -653,9 +683,9 @@ async function makeWall(w,getItems,amt){
    x.font='400 10.5px Inter, sans-serif';const sl=it.sub?wrap(x,it.sub,CW-2*P-bw-10):[];
    const rh=8+tl.length*16+sl.length*13.5+6;
    if(!dry){
-    if(j){x.fillStyle='rgba(237,230,218,.08)';x.fillRect(L+P,y+h,CW-2*P,1)}
-    x.font='600 12.5px Inter, sans-serif';x.fillStyle='#EDE6DA';tl.forEach((l,i)=>x.fillText(l,L+P,y+h+19+i*16));
-    x.font='400 10.5px Inter, sans-serif';x.fillStyle='#9fb0bd';sl.forEach((l,i)=>x.fillText(l,L+P,y+h+18+tl.length*16+i*13.5));
+    if(j){x.fillStyle=cv('line');x.fillRect(L+P,y+h,CW-2*P,1)}
+    x.font='600 12.5px Inter, sans-serif';x.fillStyle=cv('ink');tl.forEach((l,i)=>x.fillText(l,L+P,y+h+19+i*16));
+    x.font='400 10.5px Inter, sans-serif';x.fillStyle=cv('mut');sl.forEach((l,i)=>x.fillText(l,L+P,y+h+18+tl.length*16+i*13.5));
     for(let i=0;i<n;i++){const bx=R-P-bw+i*18+3,by=y+h+rh/2-6.5;rr(x,bx,by,13,13,4);x.strokeStyle=K.col;x.lineWidth=1.6;x.stroke();if(i<tk){x.fillStyle=K.col;x.fill()}}
    }
    h+=rh;
@@ -666,9 +696,10 @@ async function makeWall(w,getItems,amt){
   const items=getItems(kind);if(!items.length)continue;
   const h=draw(kind,items,true);
   rr(x,L,y,CW,h,16);
-  if(kind==='month'){const gg=x.createLinearGradient(L,y,R,y+h);gg.addColorStop(0,'rgba(201,120,52,.30)');gg.addColorStop(.7,'rgba(14,22,30,.62)');x.fillStyle=gg;x.strokeStyle='rgba(232,154,82,.45)'}
-  else{x.fillStyle='rgba(14,22,30,.62)';x.strokeStyle='rgba(237,230,218,.10)'}
-  x.fill();x.lineWidth=1;x.stroke();
+  x.fillStyle=cv('card');x.fill();
+  if(kind==='month'){const gg=x.createLinearGradient(L,y,R,y+h);gg.addColorStop(0,cv('em'));gg.addColorStop(.7,'rgba(0,0,0,0)');x.save();x.globalAlpha=.28;x.fillStyle=gg;x.fill();x.restore();x.strokeStyle=cv('em')}
+  else x.strokeStyle=cv('line');
+  x.lineWidth=1;x.stroke();
   draw(kind,items,false);y+=h+8;
  }
  return new Promise(r=>c.toBlob(r,'image/png'));
@@ -677,7 +708,7 @@ async function wallSheet(){
  const w=curWeek();if(!w)return;
  const gs=Object.values(S.groups);
  openSheet(`<h2>Hintergrundbild</h2><p class="sub">KW ${esc(w.kw)} · alle deine Ziele</p>
- ${gs.length?`<label class="f" for="wpamt">Strafbeträge anzeigen aus</label><select id="wpamt"><option value="">keine Beträge</option>${gs.map(g=>`<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}</select>`:''}
+ ${gs.length?`<label class="f" for="wpamt">Strafbeträge anzeigen aus</label><select id="wpamt"><option value="">keine Beträge</option>${gs.map(g=>`<option value="${esc(g.id)}" data-u>${esc(g.name)}</option>`).join('')}</select>`:''}
  <p class="empty" id="wpwait">Wird erstellt …</p>
  <div class="pacts"><button class="btn ghost" data-sheet="cancel">Schließen</button><button class="btn pri" data-sheet="wpsave" id="wpsave" disabled>Speichern</button></div>`);
  if(gs.length===1)$('#wpamt').value=gs[0].id;
@@ -693,7 +724,12 @@ async function drawWall(){
 }
 
 /* ---------- events ---------- */
-document.addEventListener('change',e=>{if(e.target.id==='wpamt')drawWall()});
+document.addEventListener('change',e=>{
+ if(e.target.id==='wpamt')drawWall();
+ if(e.target.id==='thm'){self.applyTheme(e.target.value);if(me)updateDoc(doc(fs,'users',me),{theme:e.target.value}).catch(()=>{});render()}
+ if(e.target.id==='lng'){const l=e.target.value;try{localStorage.setItem('lang',l)}catch(err){}
+  const fin=()=>location.reload();if(me)updateDoc(doc(fs,'users',me),{lang:l}).then(fin,fin);else fin()}
+});
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;
  const d=b.dataset;
@@ -725,6 +761,7 @@ document.addEventListener('click',async e=>{
   case 'logout':closeSheet();await signOut(auth);return;
   case 'settings':settingsSheet();return;
   case 'push':enablePush();return;
+  case 'testpush':testPush();return;
   case 'groups':groupsSheet();return;
   case 'creategroup':createGroup();return;
   case 'join':joinGroup();return;
@@ -779,6 +816,12 @@ function selectGroup(){
  },e=>{console.error(e);toast('Gruppe konnte nicht geladen werden')}));
  render();
 }
+function syncPrefs(){
+ const p=S.profile;if(!p)return;
+ if(p.theme&&p.theme!==self.THEME)self.applyTheme(p.theme);
+ if(p.lang&&p.lang!==self.LANG){try{localStorage.setItem('lang',p.lang);if(localStorage.getItem('lang')===p.lang){location.reload();return}}catch(e){}}
+ if(!p.lang&&me)updateDoc(doc(fs,'users',me),{lang:self.LANG}).catch(()=>{});
+}
 function subscribe(){
  unsubs.splice(0).forEach(f=>f());S.mainOn=false;
  unsubs.push(onSnapshot(doc(fs,'approved',me),s=>{
@@ -788,7 +831,7 @@ function subscribe(){
   if(!S.approved&&!isAdmin()&&S.mainOn){S.mainOn=false;subscribe();return}
   render();
  },e=>{console.error(e);S.approved=false;render()}));
- unsubs.push(onSnapshot(doc(fs,'users',me),s=>{S.profile=s.exists()?s.data():null;S.profileLoaded=true;render()},e=>{console.error(e);S.profileLoaded=true;render()}));
+ unsubs.push(onSnapshot(doc(fs,'users',me),s=>{S.profile=s.exists()?s.data():null;S.profileLoaded=true;syncPrefs();render()},e=>{console.error(e);S.profileLoaded=true;render()}));
 }
 function subscribeMain(){
  S.mainOn=true;
