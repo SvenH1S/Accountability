@@ -1,0 +1,33 @@
+name: Admin-Passwort setzen
+
+on: workflow_dispatch
+
+jobs:
+  set:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+        working-directory: reminders
+      - name: Passwort setzen
+        working-directory: reminders
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          NEW_PW: ${{ secrets.NEW_ADMIN_PASSWORD }}
+        run: |
+          cat > adminpw.mjs <<'EOF'
+          import admin from 'firebase-admin';
+          admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)) });
+          const uid = 'ud9wMByEeXNqO2Ef8voLVg0RYHi2';
+          const pw = process.env.NEW_PW || '';
+          if (pw.length < 8) { console.log('NEW_ADMIN_PASSWORD fehlt oder ist kürzer als 8 Zeichen'); process.exit(1); }
+          const u = await admin.auth().updateUser(uid, { password: pw });
+          const name = (u.email || '').split('@')[0];
+          if (name) await admin.firestore().collection('recovery').doc(name).delete().catch(() => {});
+          await admin.firestore().collection('users').doc(uid).update({ rk: admin.firestore.FieldValue.delete() }).catch(() => {});
+          console.log('Admin-Passwort gesetzt. Benutzername: ' + name);
+          EOF
+          node adminpw.mjs
